@@ -635,7 +635,7 @@ static uint32_t parse_stmt(parse_ctx_t *P)
 
         if (at(P, TK_EQ)) eat(P);
 
-        P->nodes[nd].flags = (uint16_t)P->pos;
+        P->nodes[nd].flags = P->pos;
 
         while (!at(P, TK_HASH) && !at(P, TK_SEMICOLON) && !at(P, TK_EOF))
             eat(P);
@@ -724,10 +724,23 @@ static uint32_t parse_proc(parse_ctx_t *P)
 
 /* ---- Top Level Parser ---- */
 
+void tal_pclr(parse_ctx_t *P)
+{
+    uint32_t nn = P->n_nodes < PN_MAX_NODES ? P->n_nodes + 1 : PN_MAX_NODES;
+    memset(P->nodes, 0, (size_t)nn * sizeof P->nodes[0]);
+    memset(P->diags, 0, sizeof P->diags);
+    P->toks = NULL;
+    P->n_toks = 0;
+    P->pos = 0;
+    P->lex = NULL;
+    P->n_nodes = 0;
+    P->n_diags = 0;
+}
+
 uint32_t tal_parse(parse_ctx_t *P, const tal_tok_t *toks, uint32_t n_toks,
                    const tal_lex_t *lex)
 {
-    memset(P, 0, sizeof(*P));
+    tal_pclr(P);
     P->toks   = toks;
     P->n_toks = n_toks;
     P->lex    = lex;

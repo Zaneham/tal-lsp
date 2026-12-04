@@ -262,7 +262,7 @@ static int amp(tal_lex_t *L)
 int tc_lex(tal_lex_t *L, const char *src, uint32_t len)
 {
     if (!L || !src) return -1;
-    memset(L, 0, sizeof *L);
+    tal_lclr(L);
     L->src = src;
     L->slen = len;
     L->line = 1;

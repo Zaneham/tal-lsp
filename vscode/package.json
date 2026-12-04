@@ -2,7 +2,7 @@
   "name": "tal-lsp",
   "displayName": "TAL and TACL for NonStop",
   "description": "Language server for TAL, pTAL and TACL on HPE NonStop. Autocomplete, hover, go to definition and diagnostics for the languages that have been quietly moving your money since 1974.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "author": "Zane Hambly",
   "license": "Apache-2.0",
   "publisher": "ZaneHambly",

@@ -18,6 +18,34 @@ typedef struct {
 
 /* ---- Symbol Registration ---- */
 
+void tal_sclr(tal_symtab_t *S)
+{
+    uint32_t n = S->n_syms < TAL_MAX_SYMS ? S->n_syms + 1 : TAL_MAX_SYMS;
+    memset(S->syms, 0, (size_t)n * sizeof S->syms[0]);
+    memset(S->hash, 0, sizeof S->hash);
+    memset(S->act, 0, sizeof S->act);
+    S->n_syms = 0;
+    S->scope_depth = 0;
+}
+
+uint32_t tal_shash(const char *s, uint32_t len)
+{
+    uint32_t h = 2166136261u;
+    for (uint32_t i = 0; i < len && i < TAL_MAX_IDENT && s[i]; i++) {
+        h ^= (uint32_t)toupper((unsigned char)s[i]);
+        h *= 16777619u;
+    }
+    return h & (TAL_SYM_HASH - 1);
+}
+
+void tal_slink(tal_symtab_t *S, uint32_t i)
+{
+    if (i >= S->n_syms) return;
+    uint32_t h = tal_shash(S->syms[i].name, TAL_MAX_IDENT);
+    S->syms[i].hnext = S->hash[h];
+    S->hash[h] = i + 1;
+}
+
 static tal_sym_t *sym_add(sema_ctx_t *C, const char *name,
                           uint8_t kind, uint8_t type,
                           const tal_tok_t *tok, uint32_t tok_idx)
@@ -34,6 +62,7 @@ static tal_sym_t *sym_add(sema_ctx_t *C, const char *name,
     s->def_col  = tok->col;
     s->def_tok  = tok_idx;
     s->end_tok  = UINT32_MAX;
+    tal_slink(C->syms, C->syms->n_syms - 1);
     return s;
 }
 
@@ -48,9 +77,11 @@ static int nameq(const char *a, const char *b)
 
 static tal_sym_t *sym_find_mut(sema_ctx_t *C, const char *name)
 {
-    for (uint32_t i = C->syms->n_syms; i > 0; i--) {
+    uint32_t i = C->syms->hash[tal_shash(name, TAL_MAX_IDENT)];
+    for (uint32_t n = 0; n < TAL_MAX_SYMS && i; n++) {
         tal_sym_t *s = &C->syms->syms[i - 1];
         if (nameq(s->name, name)) return s;
+        i = s->hnext;
     }
     return NULL;
 }
@@ -201,7 +232,7 @@ static void walk_define(sema_ctx_t *C, uint32_t ni)
                              &C->parse->toks[name_tok], name_tok);
     if (!sym) return;
 
-    uint16_t body_start_pos = n->flags;
+    uint32_t body_start_pos = n->flags;
     if (body_start_pos > 0 && body_start_pos < C->parse->n_toks) {
         const tal_tok_t *first = &C->parse->toks[body_start_pos];
 
@@ -320,7 +351,7 @@ static void walk_node(sema_ctx_t *C, uint32_t ni)
 
 void tal_sema(tal_symtab_t *S, const parse_ctx_t *P, const tal_lex_t *L)
 {
-    memset(S, 0, sizeof(*S));
+    tal_sclr(S);
 
     sema_ctx_t ctx;
     ctx.syms  = S;
@@ -333,17 +364,70 @@ void tal_sema(tal_symtab_t *S, const parse_ctx_t *P, const tal_lex_t *L)
 
 /* ---- Reference Counting ---- */
 
+static void act_drop(tal_symtab_t *S, uint32_t id)
+{
+    uint32_t h = tal_shash(S->syms[id - 1].name, TAL_MAX_IDENT);
+    uint32_t *p = &S->act[h];
+    for (uint32_t n = 0; n < TAL_MAX_SYMS && *p; n++) {
+        if (*p == id) { *p = S->syms[id - 1].anext; return; }
+        p = &S->syms[*p - 1].anext;
+    }
+}
+
 void tal_sema_refs(tal_symtab_t *S, const tal_lex_t *L)
 {
 
     for (uint32_t i = 0; i < S->n_syms; i++)
         S->syms[i].ref_count = 0;
 
+    int mono = 1;
+    for (uint32_t i = 1; i < S->n_syms; i++)
+        if (S->syms[i].def_tok < S->syms[i - 1].def_tok) { mono = 0; break; }
+
+    if (!mono) {
+        for (uint32_t t = 0; t < L->n_toks; t++) {
+            if (L->toks[t].kind != TK_IDENT) continue;
+
+            const char *name = tal_str(L, L->toks[t].off);
+            const tal_sym_t *s = tal_sym_use(S, name, t);
+            if (s && s->def_tok != t)
+                S->syms[s - S->syms].ref_count++;
+        }
+        return;
+    }
+
+    uint32_t si = 0, top = 0;
+    memset(S->act, 0, sizeof S->act);
+
     for (uint32_t t = 0; t < L->n_toks; t++) {
+        for (uint32_t n = 0; n < TAL_MAX_SYMS && top; n++) {
+            tal_sym_t *d = &S->syms[top - 1];
+            if (d->end_tok > t) break;
+            act_drop(S, top);
+            top = d->snext;
+        }
+        for (; si < S->n_syms && S->syms[si].def_tok <= t; si++) {
+            tal_sym_t *a = &S->syms[si];
+            uint32_t h = tal_shash(a->name, TAL_MAX_IDENT);
+            a->anext = S->act[h];
+            S->act[h] = si + 1;
+            a->snext = top;
+            top = si + 1;
+        }
+
         if (L->toks[t].kind != TK_IDENT) continue;
 
         const char *name = tal_str(L, L->toks[t].off);
-        const tal_sym_t *s = tal_sym_use(S, name, t);
+        const tal_sym_t *s = NULL;
+        uint32_t i = S->act[tal_shash(name, TAL_MAX_IDENT)];
+        for (uint32_t n = 0; n < TAL_MAX_SYMS && i; n++) {
+            const tal_sym_t *c = &S->syms[i - 1];
+            i = c->anext;
+            if (!nameq(c->name, name)) continue;
+            if (c->def_tok > t || t >= c->end_tok) continue;
+            if (!s || c->def_tok > s->def_tok || (c->def_tok == s->def_tok && c > s)) s = c;
+        }
+        if (!s) s = tal_sym_lookup(S, name);
         if (s && s->def_tok != t)
             S->syms[s - S->syms].ref_count++;
     }
@@ -352,20 +436,24 @@ void tal_sema_refs(tal_symtab_t *S, const tal_lex_t *L)
 const tal_sym_t *tal_sym_use(const tal_symtab_t *S, const char *name, uint32_t tok)
 {
     const tal_sym_t *best = NULL;
-    for (uint32_t i = 0; i < S->n_syms; i++) {
-        const tal_sym_t *s = &S->syms[i];
+    uint32_t i = S->hash[tal_shash(name, TAL_MAX_IDENT)];
+    for (uint32_t n = 0; n < TAL_MAX_SYMS && i; n++) {
+        const tal_sym_t *s = &S->syms[i - 1];
+        i = s->hnext;
         if (!nameq(s->name, name)) continue;
         if (s->def_tok > tok || tok >= s->end_tok) continue;
-        if (!best || s->def_tok >= best->def_tok) best = s;
+        if (!best || s->def_tok > best->def_tok) best = s;
     }
     return best ? best : tal_sym_lookup(S, name);
 }
 
 const tal_sym_t *tal_sym_lookup(const tal_symtab_t *S, const char *name)
 {
-
-    for (uint32_t i = S->n_syms; i > 0; i--) {
-        if (nameq(S->syms[i - 1].name, name)) return &S->syms[i - 1];
+    uint32_t i = S->hash[tal_shash(name, TAL_MAX_IDENT)];
+    for (uint32_t n = 0; n < TAL_MAX_SYMS && i; n++) {
+        const tal_sym_t *s = &S->syms[i - 1];
+        if (nameq(s->name, name)) return s;
+        i = s->hnext;
     }
     return NULL;
 }

@@ -46,6 +46,23 @@ uint32_t tal_intern(tal_lex_t *L, const char *s, uint32_t len)
     return off;
 }
 
+void tal_lclr(tal_lex_t *L)
+{
+    uint32_t nt = L->n_toks < TAL_MAX_TOKS ? L->n_toks + 1 : TAL_MAX_TOKS;
+    uint32_t ns = L->str_len < TAL_MAX_STRS ? L->str_len + 1 : TAL_MAX_STRS;
+    memset(L->toks, 0, (size_t)nt * sizeof L->toks[0]);
+    memset(L->strs, 0, ns);
+    memset(L->diags, 0, sizeof L->diags);
+    L->src = NULL;
+    L->slen = 0;
+    L->pos = 0;
+    L->line = 0;
+    L->col = 0;
+    L->n_toks = 0;
+    L->str_len = 0;
+    L->n_diags = 0;
+}
+
 const char *tal_str(const tal_lex_t *L, uint32_t off)
 {
     if (off >= L->str_len) return "";
@@ -429,7 +446,7 @@ static uint16_t lex_quoted(tal_lex_t *L)
 
 int tal_lex(tal_lex_t *L, const char *src, uint32_t len)
 {
-    memset(L, 0, sizeof(*L));
+    tal_lclr(L);
     L->src  = src;
     L->slen = len;
     L->line = 1;

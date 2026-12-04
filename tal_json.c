@@ -279,7 +279,10 @@ static void jw_comma(jw_buf_t *w)
 
 void jw_init(jw_buf_t *w)
 {
-    memset(w, 0, sizeof(*w));
+    w->buf[0] = '\0';
+    w->pos = 0;
+    memset(w->need_comma, 0, sizeof w->need_comma);
+    w->full = 0;
     w->depth = -1;
 }
 

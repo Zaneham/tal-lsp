@@ -15,11 +15,12 @@
 
 /* ---- Limits ---- */
 
-#define TAL_MAX_TOKS    (1 << 16)
-#define TAL_MAX_NODES   (1 << 16)
-#define TAL_MAX_SYMS    4096
+#define TAL_MAX_TOKS    (1 << 22)
+#define TAL_MAX_NODES   (1 << 22)
+#define TAL_MAX_SYMS    (1 << 17)
+#define TAL_SYM_HASH    (1 << 18)
 #define TAL_MAX_SCOPES  64
-#define TAL_MAX_STRS    (128 * 1024)
+#define TAL_MAX_STRS    (32 * 1024 * 1024)
 #define TAL_MAX_LINE    256
 #define TAL_MAX_IDENT   64
 #define TAL_MAX_ERRORS  256
@@ -238,6 +239,9 @@ typedef struct {
     uint32_t    ref_count;
     uint32_t    body_off;
     uint32_t    body_len;
+    uint32_t    hnext;
+    uint32_t    anext;
+    uint32_t    snext;
 } tal_sym_t;
 
 /* ---- Symbol Table ---- */
@@ -245,6 +249,8 @@ typedef struct {
 typedef struct {
     tal_sym_t   syms[TAL_MAX_SYMS];
     uint32_t    n_syms;
+    uint32_t    hash[TAL_SYM_HASH];
+    uint32_t    act[TAL_SYM_HASH];
     uint8_t     scope_depth;
 } tal_symtab_t;
 
@@ -297,8 +303,8 @@ typedef enum {
 
 typedef struct {
     uint8_t  kind;
-    uint8_t  pad;
-    uint16_t flags;
+    uint8_t  pad[3];
+    uint32_t flags;
     uint32_t tok;
     uint32_t n_kids;
     uint32_t first;
@@ -309,7 +315,7 @@ typedef struct {
 
 /* ---- Parse Context ---- */
 
-#define PN_MAX_NODES (1 << 16)
+#define PN_MAX_NODES TAL_MAX_NODES
 
 typedef struct {
     const tal_tok_t *toks;
@@ -328,6 +334,10 @@ typedef struct {
 
 int  tal_lex(tal_lex_t *L, const char *src, uint32_t len);
 
+void tal_lclr(tal_lex_t *L);
+void tal_pclr(parse_ctx_t *P);
+void tal_sclr(tal_symtab_t *S);
+
 uint32_t tal_intern(tal_lex_t *L, const char *s, uint32_t len);
 
 const char *tal_str(const tal_lex_t *L, uint32_t off);
@@ -338,6 +348,9 @@ uint32_t tal_parse(parse_ctx_t *P, const tal_tok_t *toks,
 const char *tal_tk_name(uint16_t kind);
 
 void tal_sema(tal_symtab_t *S, const parse_ctx_t *P, const tal_lex_t *L);
+
+uint32_t tal_shash(const char *s, uint32_t len);
+void tal_slink(tal_symtab_t *S, uint32_t i);
 
 const tal_sym_t *tal_sym_lookup(const tal_symtab_t *S, const char *name);
 

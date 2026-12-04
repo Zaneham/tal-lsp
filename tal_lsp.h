@@ -11,10 +11,10 @@
 
 /* ---- Limits ---- */
 
-#define LSP_MSG_MAX     (512 * 1024)
-#define LSP_OUT_MAX     (256 * 1024)
-#define LSP_MAX_DOCS    32
-#define LSP_MAX_URI     512
+#define LSP_MSG_MAX     (16 * 1024 * 1024)
+#define LSP_OUT_MAX     (16 * 1024 * 1024)
+#define LSP_MAX_DOCS    256
+#define LSP_MAX_URI     2048
 #define LSP_MAX_METHOD  128
 
 /* ---- JSON Reader ---- */

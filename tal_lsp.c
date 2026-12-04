@@ -71,7 +71,7 @@ void lsp_write_msg(const char *json, uint32_t len)
 
 void lsp_respond(int64_t id, jw_buf_t *result)
 {
-    jw_buf_t w;
+    static jw_buf_t w;
     if (result->full || result->pos > LSP_OUT_MAX - 64) {
         lsp_respond_err(id, -32603, "result too large for one message");
         return;
@@ -93,7 +93,7 @@ void lsp_respond(int64_t id, jw_buf_t *result)
 
 void lsp_respond_null(int64_t id)
 {
-    jw_buf_t w;
+    static jw_buf_t w;
     jw_init(&w);
     jw_obj_open(&w);
     jw_key(&w, "jsonrpc"); jw_str(&w, "2.0");
@@ -107,7 +107,7 @@ void lsp_respond_null(int64_t id)
 
 void lsp_respond_err(int64_t id, int code, const char *message)
 {
-    jw_buf_t w;
+    static jw_buf_t w;
     jw_init(&w);
     jw_obj_open(&w);
     jw_key(&w, "jsonrpc"); jw_str(&w, "2.0");
@@ -125,7 +125,7 @@ void lsp_respond_err(int64_t id, int code, const char *message)
 
 void lsp_notify(const char *method, jw_buf_t *params)
 {
-    jw_buf_t w;
+    static jw_buf_t w;
     jw_init(&w);
     jw_obj_open(&w);
     jw_key(&w, "jsonrpc"); jw_str(&w, "2.0");
@@ -250,7 +250,7 @@ static void publish_diagnostics_3(const char *uri, const char *src,
                                   const tal_diag_t *d2, int n2,
                                   const tal_diag_t *d3, int n3)
 {
-    jw_buf_t w;
+    static jw_buf_t w;
     jw_init(&w);
     jw_obj_open(&w);
     jw_key(&w, "uri"); jw_str(&w, uri);
@@ -305,7 +305,7 @@ static void dialect(lsp_store_t *S, uint8_t lang, tal_diag_t *out, int *n)
 static void tacl_analyze(lsp_store_t *S, lsp_doc_t *doc)
 {
     tc_lex(S->lex, doc->src, doc->src_len);
-    memset(S->prs, 0, sizeof(*S->prs));
+    tal_pclr(S->prs);
     tc_pass(S->sym, S->lex, S->prs->diags, &S->prs->n_diags);
     publish_diagnostics_3(doc->uri, "tacl",
                           S->lex->diags, S->lex->n_diags,
@@ -319,13 +319,10 @@ static void doc_analyze(lsp_store_t *S, lsp_doc_t *doc)
     S->cur = doc;
     if (doc->lang == LANG_TACL) { tacl_analyze(S, doc); return; }
 
-    memset(S->lex, 0, sizeof(*S->lex));
     tal_lex(S->lex, doc->src, doc->src_len);
 
-    memset(S->prs, 0, sizeof(*S->prs));
     tal_parse(S->prs, S->lex->toks, S->lex->n_toks, S->lex);
 
-    memset(S->sym, 0, sizeof(*S->sym));
     tal_sema(S->sym, S->prs, S->lex);
     tal_sema_refs(S->sym, S->lex);
 
@@ -393,7 +390,7 @@ static void handle_initialize(lsp_server_t *srv, int64_t id,
 {
     (void)msg;
 
-    jw_buf_t w;
+    static jw_buf_t w;
     jw_init(&w);
     jw_obj_open(&w);
       jw_key(&w, "capabilities");
@@ -525,7 +522,7 @@ static void handle_did_close(lsp_server_t *srv, const jv_doc_t *msg)
     if (jv_get_str(msg, "params.textDocument.uri", uri, sizeof(uri)) < 0)
         return;
 
-    jw_buf_t w;
+    static jw_buf_t w;
     jw_init(&w);
     jw_obj_open(&w);
     jw_key(&w, "uri"); jw_str(&w, uri);
@@ -740,7 +737,7 @@ static void handle_completion(lsp_server_t *srv, int64_t id,
                               const jv_doc_t *msg)
 {
     const lsp_doc_t *doc = ensure(srv, msg);
-    jw_buf_t w;
+    static jw_buf_t w;
     jw_init(&w);
     jw_arr_open(&w);
     if (doc && doc->lang == LANG_TACL) {
@@ -808,7 +805,7 @@ static int tal_ref(const lsp_store_t *S, uint32_t line, uint32_t col,
 
 static void respond_md(int64_t id, const char *md)
 {
-    jw_buf_t w;
+    static jw_buf_t w;
     jw_init(&w);
     jw_obj_open(&w);
     jw_key(&w, "contents");
@@ -907,7 +904,7 @@ static void handle_definition(lsp_server_t *srv, int64_t id,
         return;
     }
 
-    jw_buf_t w;
+    static jw_buf_t w;
     jw_init(&w);
     jw_obj_open(&w);
     jw_key(&w, "uri"); jw_str(&w, uri);
@@ -958,7 +955,7 @@ static void handle_document_symbols(lsp_server_t *srv, int64_t id,
 
     const tal_symtab_t *sym = srv->store.sym;
 
-    jw_buf_t w;
+    static jw_buf_t w;
     jw_init(&w);
     jw_arr_open(&w);
 
@@ -1069,9 +1066,9 @@ int main(void)
     lsp_server_t srv;
     memset(&srv, 0, sizeof(srv));
     srv.state = LSP_UNINITIALIZED;
-    srv.store.lex = (tal_lex_t *)malloc(sizeof(tal_lex_t));
-    srv.store.prs = (parse_ctx_t *)malloc(sizeof(parse_ctx_t));
-    srv.store.sym = (tal_symtab_t *)malloc(sizeof(tal_symtab_t));
+    srv.store.lex = (tal_lex_t *)calloc(1, sizeof(tal_lex_t));
+    srv.store.prs = (parse_ctx_t *)calloc(1, sizeof(parse_ctx_t));
+    srv.store.sym = (tal_symtab_t *)calloc(1, sizeof(tal_symtab_t));
 
     if (!srv.store.lex || !srv.store.prs || !srv.store.sym) {
         lsp_log("failed to allocate analysis buffers -- out of memory at startup is a bad sign");
@@ -1080,7 +1077,7 @@ int main(void)
 
     lsp_log("starting");
 
-    lsp_msg_t msg;
+    static lsp_msg_t msg;
     while (srv.state != LSP_EXIT && lsp_read_msg(&msg) == 0) {
         jv_doc_t doc = { msg.buf, msg.len };
 

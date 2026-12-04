@@ -75,9 +75,11 @@ static uint32_t base(const char *s, uint32_t len)
 static tal_sym_t *lookup(pass_t *C, const char *s, uint32_t len)
 {
     if (len == 0 || len >= TAL_MAX_IDENT) return NULL;
-    for (uint32_t i = C->S->n_syms; i > 0; i--) {
+    uint32_t i = C->S->hash[tal_shash(s, len)];
+    for (uint32_t n = 0; n < TAL_MAX_SYMS && i; n++) {
         tal_sym_t *y = &C->S->syms[i - 1];
         if (strlen(y->name) == len && eqi(y->name, s, len)) return y;
+        i = y->hnext;
     }
     return NULL;
 }
@@ -96,6 +98,7 @@ static tal_sym_t *add(pass_t *C, const tal_tok_t *t, uint32_t ti,
     y->def_col = t->col;
     y->def_tok = ti;
     y->parent = C->instr ? C->strct : 0;
+    tal_slink(C->S, C->S->n_syms - 1);
     return y;
 }
 
@@ -317,7 +320,7 @@ void tc_pass(tal_symtab_t *S, tal_lex_t *L, tal_diag_t *diags, int *n_diags)
     memset(&C, 0, sizeof C);
     C.S = S; C.L = L; C.diags = diags; C.nd = n_diags;
     C.first = 1;
-    memset(S, 0, sizeof *S);
+    tal_sclr(S);
     tal_tok_t *tk = L->toks;
     uint32_t i = 0;
     int start = 1;
